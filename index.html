@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>AI Hand Mobile</title>
+
+  <!-- Mobile Optimization -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#000000">
+
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: black;
+      overflow: hidden;
+      font-family: Arial, sans-serif;
+      color: white;
+    }
+
+    #topBar {
+      position: fixed;
+      top: 0;
+      width: 100%;
+      height: 60px;
+      background: rgba(0,0,0,0.6);
+      backdrop-filter: blur(10px);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0 15px;
+      z-index: 10;
+      box-shadow: 0 0 15px cyan;
+    }
+
+    #fingerCount {
+      font-size: 16px;
+    }
+
+    #clearBtn {
+      background: cyan;
+      color: black;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 20px;
+      font-weight: bold;
+    }
+
+    #virtualButton {
+      position: fixed;
+      bottom: 30px;
+      right: 20px;
+      width: 120px;
+      height: 60px;
+      background: rgba(0,255,255,0.2);
+      border: 2px solid cyan;
+      border-radius: 20px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-weight: bold;
+      box-shadow: 0 0 20px cyan;
+      z-index: 5;
+    }
+
+    canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+    }
+
+    video { display: none; }
+  </style>
+</head>
+<body>
+
+<div id="topBar">
+  <div id="fingerCount">Fingers: 0</div>
+  <button id="clearBtn">Clear</button>
+</div>
+
+<div id="virtualButton">Touch</div>
+
+<video id="video" autoplay playsinline></video>
+<canvas id="canvas"></canvas>
+
+<audio id="touchSound">
+  <source src="https://assets.mixkit.co/sfx/preview/mixkit-game-click-1114.mp3">
+</audio>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const fingerText = document.getElementById('fingerCount');
+const button = document.getElementById('virtualButton');
+const clearBtn = document.getElementById('clearBtn');
+const sound = document.getElementById('touchSound');
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let drawPoints = [];
+let currentColor = "#00ffff";
+let lastTouch = false;
+
+clearBtn.onclick = () => drawPoints = [];
+
+function randomColor() {
+  const colors = ["#00ffff", "#ff00ff", "#00ff00", "#ff0000", "#ffff00"];
+  return colors[Math.floor(Math.random() * colors.length)];
+}
+
+const hands = new Hands({
+  locateFile: (file) =>
+    `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+});
+
+hands.setOptions({
+  maxNumHands: 1,
+  modelComplexity: 1,
+  minDetectionConfidence: 0.7,
+  minTrackingConfidence: 0.7
+});
+
+hands.onResults(results => {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+
+  // Draw air painting
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = currentColor;
+  ctx.shadowColor = currentColor;
+  ctx.shadowBlur = 15;
+
+  ctx.beginPath();
+  drawPoints.forEach(p => ctx.lineTo(p.x, p.y));
+  ctx.stroke();
+
+  if (results.multiHandLandmarks) {
+    for (const landmarks of results.multiHandLandmarks) {
+
+      drawConnectors(ctx, landmarks, HAND_CONNECTIONS,
+        { color: currentColor, lineWidth: 4 });
+
+      let fingers = 0;
+      if (landmarks[8].y < landmarks[6].y) fingers++;
+      if (landmarks[12].y < landmarks[10].y) fingers++;
+      if (landmarks[16].y < landmarks[14].y) fingers++;
+      if (landmarks[20].y < landmarks[18].y) fingers++;
+      if (landmarks[4].x < landmarks[3].x) fingers++;
+
+      fingerText.innerText = "Fingers: " + fingers;
+
+      const x = landmarks[8].x * window.innerWidth;
+      const y = landmarks[8].y * window.innerHeight;
+
+      if (fingers === 1) drawPoints.push({x,y});
+      if (fingers === 2) currentColor = randomColor();
+
+      const rect = button.getBoundingClientRect();
+      let touching = (
+        x > rect.left &&
+        x < rect.right &&
+        y > rect.top &&
+        y < rect.bottom
+      );
+
+      if (touching && !lastTouch) {
+        sound.play();
+        button.style.background = "cyan";
+      }
+
+      if (!touching) button.style.background = "rgba(0,255,255,0.2)";
+      lastTouch = touching;
+    }
+  }
+});
+
+const camera = new Camera(video, {
+  onFrame: async () => await hands.send({ image: video }),
+  width: 1280,
+  height: 720
+});
+
+camera.start();
+</script>
+
+</body>
+</html>
